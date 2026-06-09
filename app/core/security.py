@@ -54,12 +54,12 @@ def client_identity(request: Request) -> str:
     token = request_token(request)
     if token:
         return f"api-key:{sha256(token.encode('utf-8')).hexdigest()[:16]}"
+    client_host = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("x-forwarded-for", "")
-    if forwarded_for:
+    trusted_proxy_ips = set(getattr(get_settings(), "trusted_proxy_ips", []))
+    if forwarded_for and client_host in trusted_proxy_ips:
         return forwarded_for.split(",", 1)[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
+    return client_host
 
 
 def ensure_api_key(request: Request, *, required: bool, allow_global: bool = True) -> None:
@@ -107,6 +107,7 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
     now = time.monotonic()
     key = (bucket, client_identity(request))
     with _RATE_LIMIT_LOCK:
+        prune_rate_limit_state(now, window_seconds, max_identities=getattr(settings, "rate_limit_max_identities", 10_000), incoming_key=key)
         counter = _RATE_LIMIT_STATE.get(key)
         if counter is None or now - counter.window_started >= window_seconds:
             _RATE_LIMIT_STATE[key] = RateCounter(window_started=now, count=1)
@@ -114,6 +115,21 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
         counter.count += 1
         if counter.count > limit:
             raise HTTPException(status_code=429, detail="rate limit exceeded")
+
+
+def prune_rate_limit_state(now: float, window_seconds: int, *, max_identities: int, incoming_key: tuple[str, str]) -> None:
+    """Remove expired and oldest rate counters before admitting a new identity."""
+
+    expired_keys = [key for key, counter in _RATE_LIMIT_STATE.items() if now - counter.window_started >= window_seconds]
+    for key in expired_keys:
+        _RATE_LIMIT_STATE.pop(key, None)
+
+    if incoming_key in _RATE_LIMIT_STATE:
+        return
+
+    while len(_RATE_LIMIT_STATE) >= max_identities:
+        oldest_key = min(_RATE_LIMIT_STATE, key=lambda item: _RATE_LIMIT_STATE[item].window_started)
+        _RATE_LIMIT_STATE.pop(oldest_key, None)
 
 
 def enforce_content_length(request: Request, max_bytes: int) -> None:

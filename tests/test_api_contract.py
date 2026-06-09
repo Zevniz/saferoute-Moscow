@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import Settings
+import app.core.security as security
 from app.core.security import reset_rate_limit_state
 from app.main import app
 from app.schemas.routing import DependencyStatus, HealthResponse, Instruction, RouteFeature, ProfileReadiness, RouteProperties
@@ -262,6 +263,80 @@ def test_optional_rate_limit_can_be_enabled(monkeypatch):
 
     assert client.get("/api/metrics").status_code == 200
     assert client.get("/api/metrics").status_code == 429
+    reset_rate_limit_state()
+
+
+def test_rate_limit_ignores_spoofed_x_forwarded_for_without_trusted_proxy(monkeypatch):
+    class Settings:
+        rate_limit_enabled = True
+        rate_limit_window_seconds = 60
+        rate_limit_metrics_per_window = 1
+        rate_limit_route_per_window = 100
+        rate_limit_geocode_per_window = 100
+        rate_limit_telemetry_per_window = 100
+        rate_limit_tiles_per_window = 100
+        rate_limit_health_per_window = 100
+        rate_limit_max_identities = 10000
+        trusted_proxy_ips = []
+        public_api_key_auth_enabled = False
+        require_api_key_for_metrics = False
+
+    reset_rate_limit_state()
+    monkeypatch.setattr("app.core.security.get_settings", lambda: Settings())
+    client = TestClient(app)
+
+    assert client.get("/api/metrics", headers={"x-forwarded-for": "198.51.100.10"}).status_code == 200
+    assert client.get("/api/metrics", headers={"x-forwarded-for": "198.51.100.11"}).status_code == 429
+    reset_rate_limit_state()
+
+
+def test_rate_limit_uses_x_forwarded_for_from_trusted_proxy(monkeypatch):
+    class Settings:
+        rate_limit_enabled = True
+        rate_limit_window_seconds = 60
+        rate_limit_metrics_per_window = 1
+        rate_limit_route_per_window = 100
+        rate_limit_geocode_per_window = 100
+        rate_limit_telemetry_per_window = 100
+        rate_limit_tiles_per_window = 100
+        rate_limit_health_per_window = 100
+        rate_limit_max_identities = 10000
+        trusted_proxy_ips = ["testclient"]
+        public_api_key_auth_enabled = False
+        require_api_key_for_metrics = False
+
+    reset_rate_limit_state()
+    monkeypatch.setattr("app.core.security.get_settings", lambda: Settings())
+    client = TestClient(app)
+
+    assert client.get("/api/metrics", headers={"x-forwarded-for": "198.51.100.10"}).status_code == 200
+    assert client.get("/api/metrics", headers={"x-forwarded-for": "198.51.100.11"}).status_code == 200
+    reset_rate_limit_state()
+
+
+def test_rate_limit_prunes_expired_counters_and_caps_identity_state(monkeypatch):
+    class Settings:
+        rate_limit_enabled = True
+        rate_limit_window_seconds = 60
+        rate_limit_metrics_per_window = 100
+        rate_limit_route_per_window = 100
+        rate_limit_geocode_per_window = 100
+        rate_limit_telemetry_per_window = 100
+        rate_limit_tiles_per_window = 100
+        rate_limit_health_per_window = 100
+        rate_limit_max_identities = 2
+        trusted_proxy_ips = ["testclient"]
+        public_api_key_auth_enabled = False
+        require_api_key_for_metrics = False
+
+    reset_rate_limit_state()
+    monkeypatch.setattr("app.core.security.get_settings", lambda: Settings())
+    client = TestClient(app)
+
+    for index in range(4):
+        assert client.get("/api/metrics", headers={"x-forwarded-for": f"198.51.100.{index}"}).status_code == 200
+
+    assert len(security._RATE_LIMIT_STATE) <= 2
     reset_rate_limit_state()
 
 

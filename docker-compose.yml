@@ -101,7 +101,7 @@ services:
       build_tar: "True"
       serve_tiles: "True"
       server_threads: "2"
-      tile_urls: "${VALHALLA_TILE_URLS:-file:///custom_files/osm/moscow-oblast.osm.poscow-oblast.osm.pbf}"
+      tile_urls: "${VALHALLA_TILE_URLS:-file:///custom_files/osm/moscow-oblast.osm.pbf}"
     ports:
       - "8002:8002"
     volumes:
