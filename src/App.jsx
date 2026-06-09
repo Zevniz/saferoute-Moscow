@@ -1,7 +1,11 @@
-import React, { lazy, startTransition, useDeferredValue, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, startTransition, useDeferredValue, useEffect, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, animate, motion } from "framer-motion";
-import Map from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
+
+// Lazy-load Map (153KB) — don't block initial paint
+const Map = lazy(() => import("react-map-gl/maplibre").then(m => ({ default: m.default })));
+
+// Defer map CSS import (loaded with the map component)
+const MapCSS = lazy(() => import("maplibre-gl/dist/maplibre-gl.css").then(() => ({ default: () => null })));
 import {
   CheckCircle2,
   Compass,
@@ -1128,24 +1132,28 @@ export default function App() {
       <LayoutGroup>
         <div className="app-shell relative h-screen w-screen overflow-hidden bg-surface text-on-surface" data-theme={theme}>
           <div className="absolute inset-0 z-0">
-            <Map
-              ref={mapRef}
-              initialViewState={INITIAL_VIEW_STATE}
-              mapStyle={activeMapStyle}
-              attributionControl={false}
-              onClick={handleMapClick}
-              onLoad={handleMapViewportSettled}
-              onMoveEnd={handleMapViewportSettled}
-            >
-              <MapOverlays
-                animatedRoute={animatedRoute}
-                destination={destination}
-                layerOptions={layerOptions}
-                originMarker={originMarker}
-                selectedRoute={selectedRoute}
-                sidewalkCells={sidewalkCells}
-              />
-            </Map>
+            <Suspense fallback={
+              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #e8e0d8 0%, #f5f0eb 50%, #ddd6ce 100%)', animation: 'pulse 2s ease-in-out infinite' }} />
+            }>
+              <Map
+                ref={mapRef}
+                initialViewState={INITIAL_VIEW_STATE}
+                mapStyle={activeMapStyle}
+                attributionControl={false}
+                onClick={handleMapClick}
+                onLoad={handleMapViewportSettled}
+                onMoveEnd={handleMapViewportSettled}
+              >
+                <MapOverlays
+                  animatedRoute={animatedRoute}
+                  destination={destination}
+                  layerOptions={layerOptions}
+                  originMarker={originMarker}
+                  selectedRoute={selectedRoute}
+                  sidewalkCells={sidewalkCells}
+                />
+              </Map>
+            </Suspense>
             <div
               className="map-attribution pointer-events-auto absolute bottom-4 left-4 z-10 max-w-[calc(100vw-2rem)] rounded-full bg-white/82 px-3 py-1.5 text-[11px] font-semibold text-on-surface-variant shadow-[0_10px_26px_rgba(20,36,56,0.12)] backdrop-blur-xl"
               aria-label="Map and enrichment data attribution"

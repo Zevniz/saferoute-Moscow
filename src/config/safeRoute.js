@@ -23,6 +23,8 @@ export const INITIAL_VIEW_STATE = {
   bearing: -10,
 };
 
+// CartoCDN basemaps — free, no key required, reliable
+// Loaded lazily (Map is React.lazy) so it doesn't block initial paint
 export const MAP_STYLE = "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
 export const MAP_STYLE_DARK = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 export const FIGMA_DESIGN_URL = "https://www.figma.com/design/gkjKug87pDh4PmKIOVdKK7/iOS-and-iPadOS-26--Community-?node-id=215-105157&p=f&t=gXWxZ1gfEsQvfWiW-0";
