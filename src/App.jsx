@@ -1,6 +1,6 @@
-import React, { startTransition, useDeferredValue, useEffect, useRef, useState } from "react";
+import React, { lazy, startTransition, useDeferredValue, useEffect, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, animate, motion } from "framer-motion";
-import Map, { Layer, Marker, Source } from "react-map-gl/maplibre";
+import Map from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   CheckCircle2,
@@ -29,8 +29,6 @@ import {
   MAP_STYLE_DARK,
   PAGE_TRANSITION,
   PANEL_TRANSITION,
-  PROFILE_OPTIONS,
-  SCORING_MODE_OPTIONS,
   SHEET_TRANSITION,
 } from "./config/safeRoute";
 import {
@@ -38,24 +36,22 @@ import {
   EndpointStack,
   NavigationInstructionCard,
   PanelHeader,
-  RouteCard,
   SearchResults,
   StatusBanner,
   ToggleRow,
   TripSheet,
   WeatherChip,
 } from "./components/AppPanels";
-import { DataCoverageNote } from "./components/DataLayersStatus";
-import { ErrorRecoveryCard, RouteEmptyState, RouteLoadingState, SearchEmptyState } from "./components/PlannerStates";
-import { RouteInsightPanel } from "./components/RouteInsight";
-import { SegmentedControl } from "./components/RouteControls";
-import { SafetyScorePanel } from "./components/SafetyScore";
+import { MapOverlays } from "./components/MapOverlays";
+import { NavigationPanel } from "./components/NavigationPanel";
+import { RoutePanel } from "./components/RoutePanel";
+import { SearchEmptyState } from "./components/PlannerStates";
+import { SectionMenu } from "./components/SectionMenu";
 import { NativeSection, StatusRow } from "./components/SystemList";
 import { LiquidGlassShell } from "./components/ui/LiquidGlassShell";
 import { useHealth } from "./hooks/useHealth";
 import { useSidewalkCells } from "./hooks/useSidewalkCells";
 import {
-  formatDistance,
   formatInstructionMeta,
   getDefaultRouteId,
   getGeometryBounds,
@@ -67,6 +63,21 @@ import { buildDestinationLabel, cn, getViewportPadding } from "./lib/ui";
 import { useNavigationProgress } from "./hooks/useNavigationProgress";
 import { useRoutes } from "./hooks/useRoutes";
 import { useSearch } from "./hooks/useSearch";
+const RouteInsightPanel = lazy(() =>
+  import("./components/RouteInsight").then((module) => ({ default: module.RouteInsightPanel })),
+);
+const SafetyScorePanel = lazy(() =>
+  import("./components/SafetyScore").then((module) => ({ default: module.SafetyScorePanel })),
+);
+
+function formatBoundsBbox(bounds) {
+  if (!bounds) {
+    return "";
+  }
+  return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
+    .map((value) => Number(value).toFixed(4))
+    .join(",");
+}
 
 export default function App() {
   const mapRef = useRef(null);
@@ -88,6 +99,7 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [layerOptions, setLayerOptions] = useState(DEFAULT_LAYER_OPTIONS);
+  const [sidewalkBbox, setSidewalkBbox] = useState("");
   const [routeProgress, setRouteProgress] = useState(0);
   const [searchResults, setSearchResults] = useState([]);
   const [highlightedResultIndex, setHighlightedResultIndex] = useState(0);
@@ -106,7 +118,7 @@ export default function App() {
     cells: sidewalkCells,
     loading: sidewalkCellsLoading,
     error: sidewalkCellsError,
-  } = useSidewalkCells({ enabled: layerOptions.sidewalkQuality && postgresReady, mapRef });
+  } = useSidewalkCells({ enabled: layerOptions.sidewalkQuality && postgresReady, bbox: sidewalkBbox, resolution: 9 });
   const { loading: isSearching, search } = useSearch();
   const { loading: isRouting, loadRoutes } = useRoutes();
 
@@ -439,6 +451,14 @@ export default function App() {
     await applyEndpointPoint(activeEndpoint, nextPoint, { flyTo: false });
   }
 
+  function handleMapViewportSettled(event) {
+    const bounds = event?.target?.getBounds?.() ?? mapRef.current?.getBounds?.();
+    const nextBbox = formatBoundsBbox(bounds);
+    if (nextBbox) {
+      setSidewalkBbox(nextBbox);
+    }
+  }
+
   async function handleSearch(event) {
     event.preventDefault();
     const trimmedQuery = query.trim();
@@ -673,60 +693,7 @@ export default function App() {
 
   function renderSectionMenu() {
     return (
-      <AnimatePresence>
-        {sectionMenuOpen ? (
-          <motion.div
-            className="section-menu material-panel"
-            role="dialog"
-            aria-label="Меню разделов SafeRoute"
-            initial={{ opacity: 0, x: -18, scale: 0.985 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -14, scale: 0.99 }}
-            transition={PAGE_TRANSITION}
-          >
-            <div className="section-menu-header">
-              <div>
-                <p className="section-menu-kicker">SafeRoute</p>
-                <p className="section-menu-title">Разделы</p>
-              </div>
-              <span className="section-menu-current">{activeAppTab.shortLabel ?? activeAppTab.label}</span>
-            </div>
-            <nav className="section-menu-list" aria-label="Разделы SafeRoute">
-              {APP_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
-
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => handleTabSelect(tab.id)}
-                    className={cn("section-menu-item", active && "section-menu-item-active")}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <span className="section-menu-item-icon" aria-hidden="true">
-                      <Icon size={18} />
-                    </span>
-                    <span className="section-menu-item-copy">
-                      <span className="section-menu-item-title">{tab.label}</span>
-                      <span className="section-menu-item-subtitle">
-                        {tab.id === "route"
-                          ? "Поиск, режим и варианты пути"
-                          : tab.id === "map"
-                            ? "Видимость маршрута и точек"
-                            : "Бета, источники и честные ограничения"}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-            <p className="section-menu-note">
-              Главный экран остаётся картой и поиском. Детали маршрута и данных открываются только по запросу.
-            </p>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      <SectionMenu activeAppTab={activeAppTab} activeTab={activeTab} open={sectionMenuOpen} onSelectTab={handleTabSelect} />
     );
   }
 
@@ -853,127 +820,18 @@ export default function App() {
     }
 
     if (plannerStage === "navigating") {
-      const instructions = selectedRoute?.properties?.instructions ?? [];
-      const currentInstruction = instructions[activeInstructionIndex] ?? instructions[0] ?? null;
-      const nextPanelInstruction = instructions[activeInstructionIndex + 1] ?? null;
-
       return (
-        <div className="flex min-h-0 flex-1 flex-col">
-          {selectedRoute ? (
-            <>
-              <div className="navigation-overview quiet-panel mb-4 rounded-[1.2rem] px-4 py-4">
-                <div className="flex items-start gap-3">
-                  <div className="navigation-overview-icon inline-flex h-11 w-11 items-center justify-center rounded-[0.9rem] bg-primary text-on-primary">
-                    {isRerouting ? <Loader2 size={19} className="animate-spin" /> : <Navigation2 size={19} />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-outline">
-                      {isRerouting ? "Перестраиваем" : "Следующий манёвр"}
-                    </div>
-                    <div className="mt-1 line-clamp-2 text-base font-black leading-5 tracking-tight text-on-surface">
-                      {isRerouting ? "Ищем лучший путь" : navigationHint.title}
-                    </div>
-                    <div className="mt-2 text-sm font-medium leading-5 text-on-surface-variant">
-                      {gpsStatus || navigationHint.subtitle}
-                    </div>
-                    <div className="navigation-overview-metrics mt-3 grid grid-cols-2 gap-2 text-sm font-bold text-on-surface">
-                      <span>{selectedRoute.properties?.estimated_mins ?? "--"} мин</span>
-                      <span>{formatDistance(selectedRoute.properties?.distance_m)}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="navigation-panel-actions mb-4 grid grid-cols-2 gap-3">
-                <LiquidGlassShell
-                  as="button"
-                  type="button"
-                  onClick={handleShowRouteOptions}
-                  variant="pill"
-                  tone="neutral"
-                  interactive
-                  className="secondary-route-button inline-flex items-center justify-center gap-2 rounded-full bg-white/62 px-4 py-3 text-sm font-bold text-on-surface-variant transition-all hover:bg-white/78 active:scale-[0.985]"
-                >
-                  <Route size={15} />
-                  Варианты
-                </LiquidGlassShell>
-                <LiquidGlassShell
-                  as="button"
-                  type="button"
-                  onClick={() => handleTabSelect("map")}
-                  variant="pill"
-                  tone="neutral"
-                  interactive
-                  className="secondary-route-button inline-flex items-center justify-center gap-2 rounded-full bg-white/62 px-4 py-3 text-sm font-bold text-on-surface-variant transition-all hover:bg-white/78 active:scale-[0.985]"
-                >
-                  <LayersIcon size={15} />
-                  Карта
-                </LiquidGlassShell>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-                {nextPanelInstruction ? (
-                  <div className="instruction-next-card mb-3 rounded-[1rem] bg-white/58 px-4 py-3">
-                    <div className="text-xs font-bold text-outline">После этого</div>
-                    <div className="mt-1 text-sm font-bold text-on-surface">{nextPanelInstruction.text}</div>
-                    <div className="mt-1 text-xs font-medium text-outline">{formatInstructionMeta(nextPanelInstruction)}</div>
-                  </div>
-                ) : null}
-
-                <details className="maneuver-list-details" open={false}>
-                  <summary className="maneuver-list-summary">
-                    <span>Все манёвры</span>
-                    <span>{instructions.length || 0}</span>
-                  </summary>
-                  <div className="mt-2 space-y-2 pb-4">
-                    {instructions.slice(0, 24).map((instruction, index) => (
-                      <button
-                        key={`${instruction.index}-${instruction.begin_shape_index}-${index}`}
-                        type="button"
-                        onClick={() => setActiveInstructionIndex(index)}
-                        className={cn(
-                          "instruction-row flex w-full items-start gap-3 rounded-[1rem] px-4 py-3 text-left transition-all",
-                          index === activeInstructionIndex ? "bg-white/82 text-on-surface" : "hover:bg-white/55",
-                        )}
-                      >
-                        <span className={cn("mt-1 h-2.5 w-2.5 rounded-full", index === activeInstructionIndex ? "bg-primary" : "bg-outline-variant")} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-bold text-on-surface">{instruction.text}</span>
-                          <span className="mt-1 block text-xs font-medium text-outline">
-                            {formatInstructionMeta(instruction)}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </details>
-                {currentInstruction ? (
-                  <p className="mt-3 text-xs font-medium leading-5 text-outline">
-                    Подсказки взяты из рассчитанного маршрута. SafeRoute не добавляет выдуманные повороты.
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="mt-4">
-                <LiquidGlassShell
-                  as="button"
-                  type="button"
-                  onClick={handleResetRoute}
-                  variant="pill"
-                  tone="danger"
-                  interactive
-                  className="primary-route-button inline-flex w-full items-center justify-center gap-2 rounded-full bg-error px-4 py-4 text-sm font-bold text-on-error transition-all active:scale-[0.985]"
-                >
-                  Завершить
-                </LiquidGlassShell>
-              </div>
-            </>
-          ) : (
-            <EmptyState title="Навигация появится после маршрута" icon={Navigation2}>
-              Сначала выберите точку назначения и реальную альтернативу. Здесь появятся манёвры без эвристических подсказок.
-            </EmptyState>
-          )}
-        </div>
+        <NavigationPanel
+          activeInstructionIndex={activeInstructionIndex}
+          gpsStatus={gpsStatus}
+          isRerouting={isRerouting}
+          navigationHint={navigationHint}
+          onResetRoute={handleResetRoute}
+          onSelectInstruction={setActiveInstructionIndex}
+          onShowMap={() => handleTabSelect("map")}
+          onShowRouteOptions={handleShowRouteOptions}
+          selectedRoute={selectedRoute}
+        />
       );
     }
 
@@ -1240,97 +1098,28 @@ export default function App() {
     }
 
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-4">
-          {renderRouteEndpointSummary()}
-        </div>
-
-        <div className="planner-control-stack mb-4 space-y-4">
-          <SegmentedControl label="Профиль" options={PROFILE_OPTIONS} value={profile} onChange={handleProfileChange} />
-          <SegmentedControl label="Приоритет" options={SCORING_MODE_OPTIONS} value={routeMode} onChange={handleRouteModeChange} compact />
-        </div>
-
-        <AnimatePresence mode="wait">
-          <StatusBanner feedback={feedback} loading={isRouting} />
-        </AnimatePresence>
-
-        <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-          {isRouting && routes.length === 0 ? (
-            <RouteLoadingState />
-          ) : feedback?.type === "error" ? (
-            <ErrorRecoveryCard feedback={feedback} onRetry={destination ? () => requestRoutes() : null} />
-          ) : routes.length > 0 ? (
-            <div className="space-y-4 pb-4">
-              {routes.map((route, index) => (
-                <RouteCard
-                  key={route.id}
-                  route={route}
-                  index={index}
-                  isActive={route.id === selectedRouteId}
-                  onSelect={setSelectedRouteId}
-                />
-              ))}
-              {selectedRoute ? (
-                <details className="route-details-disclosure">
-                  <summary className="route-details-summary">
-                    <span>Почему такая оценка</span>
-                    <span>{selectedRoute.properties?.score?.total ?? selectedRoute.properties?.safety_index ?? "--"}/100</span>
-                  </summary>
-                  <div className="route-details-content">
-                    <RouteInsightPanel route={selectedRoute} routes={routes} />
-                    <SafetyScorePanel route={selectedRoute} />
-                    <DataCoverageNote score={selectedRoute?.properties?.score} />
-                  </div>
-                </details>
-              ) : null}
-            </div>
-          ) : (
-            <RouteEmptyState />
-          )}
-        </div>
-
-        <div className="route-action-stack mt-5 space-y-3">
-          <div className="route-safety-note flex items-center gap-2 text-xs font-medium text-on-surface-variant">
-            <ShieldCheck size={14} className="text-primary" />
-            <span>
-              {selectedRoute
-                ? selectedRoute.properties?.score
-                  ? `Оценка маршрута: ${selectedRoute.properties?.safety_index ?? "--"}% по доступным данным, не гарантия`
-                  : "Оценка маршрута недоступна без проверенного графа"
-                : "Постройте маршрут, чтобы увидеть оценку по доступным данным"}
-            </span>
-          </div>
-
-          <LiquidGlassShell
-            as="button"
-            type="button"
-            onClick={handleStartNavigation}
-            disabled={primaryActionBusy || !destination}
-            variant="pill"
-            tone="primary"
-            interactive
-            className="primary-route-button soul-gradient inline-flex w-full items-center justify-center gap-2 rounded-full px-5 py-4 text-sm font-bold tracking-[0.14em] text-on-primary shadow-[0_18px_36px_rgba(0,88,188,0.22)] transition-all hover:opacity-92 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {primaryActionBusy ? <Loader2 size={16} className="animate-spin" /> : <Navigation2 size={16} />}
-            <span>{primaryActionLabel}</span>
-          </LiquidGlassShell>
-
-          {selectedRoute ? (
-            <LiquidGlassShell
-              as="button"
-              type="button"
-              onClick={handleResetRoute}
-              variant="pill"
-              tone="neutral"
-              interactive
-              className="secondary-route-button inline-flex w-full items-center justify-center gap-2 rounded-full bg-white/58 px-5 py-3 text-sm font-semibold text-on-surface-variant transition-all hover:bg-white/72 active:scale-[0.985]"
-            >
-              <RotateCcw size={14} />
-              <span>Сбросить маршрут</span>
-            </LiquidGlassShell>
-          ) : null}
-        </div>
-      </div>
+      <RoutePanel
+        destination={destination}
+        feedback={feedback}
+        isRouting={isRouting}
+        onProfileChange={handleProfileChange}
+        onResetRoute={handleResetRoute}
+        onRetryRoutes={() => requestRoutes()}
+        onRouteModeChange={handleRouteModeChange}
+        onSelectRoute={setSelectedRouteId}
+        onStartNavigation={handleStartNavigation}
+        primaryActionBusy={primaryActionBusy}
+        primaryActionLabel={primaryActionLabel}
+        profile={profile}
+        routeEndpointSummary={renderRouteEndpointSummary()}
+        routeMode={routeMode}
+        routes={routes}
+        RouteInsightPanel={RouteInsightPanel}
+        SafetyScorePanel={SafetyScorePanel}
+        betaSafetyDisclaimer="не гарантия"
+        selectedRoute={selectedRoute}
+        selectedRouteId={selectedRouteId}
+      />
     );
   }
 
@@ -1345,108 +1134,17 @@ export default function App() {
               mapStyle={activeMapStyle}
               attributionControl={false}
               onClick={handleMapClick}
+              onLoad={handleMapViewportSettled}
+              onMoveEnd={handleMapViewportSettled}
             >
-              {layerOptions.sidewalkQuality && sidewalkCells?.features?.length ? (
-                <Source id="sidewalk-quality" type="geojson" data={sidewalkCells}>
-                  <Layer
-                    id="sidewalk-quality-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": [
-                        "case",
-                        ["<", ["get", "quality_score"], 55],
-                        "#ff453a",
-                        ["<", ["get", "quality_score"], 75],
-                        "#ffcc00",
-                        "#34c759",
-                      ],
-                      "fill-opacity": 0.22,
-                    }}
-                  />
-                  <Layer
-                    id="sidewalk-quality-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#0070eb",
-                      "line-width": 1,
-                      "line-opacity": 0.18,
-                    }}
-                  />
-                </Source>
-              ) : null}
-
-              {animatedRoute && layerOptions.route ? (
-                <Source id="active-route" type="geojson" data={animatedRoute}>
-                  <Layer
-                    id="route-shadow"
-                    type="line"
-                    layout={{ "line-join": "round", "line-cap": "round" }}
-                    paint={{
-                      "line-color": "#0058bc",
-                      "line-width": layerOptions.routeEmphasis ? 12 : 8,
-                      "line-opacity": layerOptions.routeEmphasis ? 0.14 : 0.08,
-                    }}
-                  />
-                  <Layer
-                    id="route-core"
-                    type="line"
-                    layout={{ "line-join": "round", "line-cap": "round" }}
-                    paint={{
-                      "line-color": "#0070eb",
-                      "line-width": layerOptions.routeEmphasis ? 4.8 : 3.6,
-                      "line-opacity": 0.96,
-                    }}
-                  />
-                </Source>
-              ) : null}
-
-              {/* Crossing markers */}
-              {selectedRoute && selectedRoute.properties.crossings && layerOptions.route && (
-                <>
-                  {selectedRoute.properties.crossings.map((crossing, idx) => (
-                    <Marker
-                      key={`crossing-${idx}`}
-                      longitude={crossing.lon}
-                      latitude={crossing.lat}
-                    >
-                      <div
-                        className="crossing-marker"
-                        style={{
-                          backgroundColor: getCrossingColor(crossing.type),
-                          width: '24px',
-                          height: '24px',
-                          borderRadius: '50%',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '14px',
-                          border: '2px solid white',
-                          boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
-                          cursor: 'pointer',
-                        }}
-                        title={getCrossingLabel(crossing.type)}
-                      >
-                        {getCrossingIcon(crossing.type)}
-                      </div>
-                    </Marker>
-                  ))}
-                </>
-              )}
-
-              {layerOptions.pins ? (
-                <Marker longitude={originMarker.lon} latitude={originMarker.lat}>
-                  <div className="relative">
-                    {layerOptions.gpsAccuracy ? <div className="origin-ping" /> : null}
-                    <div className="relative h-3 w-3 rounded-full bg-primary shadow-[0_0_0_10px_rgba(0,88,188,0.18)]" />
-                  </div>
-                </Marker>
-              ) : null}
-
-              {destination && layerOptions.pins ? (
-                <Marker longitude={destination.lon} latitude={destination.lat}>
-                  <div className="h-3 w-3 rounded-[4px] bg-error shadow-[0_0_0_10px_rgba(186,26,26,0.14)]" />
-                </Marker>
-              ) : null}
+              <MapOverlays
+                animatedRoute={animatedRoute}
+                destination={destination}
+                layerOptions={layerOptions}
+                originMarker={originMarker}
+                selectedRoute={selectedRoute}
+                sidewalkCells={sidewalkCells}
+              />
             </Map>
             <div
               className="map-attribution pointer-events-auto absolute bottom-4 left-4 z-10 max-w-[calc(100vw-2rem)] rounded-full bg-white/82 px-3 py-1.5 text-[11px] font-semibold text-on-surface-variant shadow-[0_10px_26px_rgba(20,36,56,0.12)] backdrop-blur-xl"

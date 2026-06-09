@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -58,12 +59,31 @@ def within_moscow(lat: float, lon: float) -> bool:
     )
 
 
+def safe_float(value: Any) -> Optional[float]:
+    """Convert dependency payload values to finite floats when possible."""
+
+    try:
+        converted = float(value)
+    except (TypeError, ValueError):
+        return None
+    return converted if math.isfinite(converted) else None
+
+
 def bbox_from_extent(extent: Any) -> Optional[List[float]]:
     """Normalize Photon extent into a GeoJSON bbox."""
 
     if not isinstance(extent, list) or len(extent) != 4:
         return None
-    return [float(value) for value in extent]
+    bbox: List[float] = []
+    for raw_value in extent:
+        value = safe_float(raw_value)
+        if value is None:
+            return None
+        bbox.append(value)
+    min_lon, min_lat, max_lon, max_lat = bbox
+    if min_lon >= max_lon or min_lat >= max_lat:
+        return None
+    return bbox
 
 
 def photon_feature_to_result(feature: Dict[str, Any]) -> Optional[SearchResult]:
@@ -74,7 +94,10 @@ def photon_feature_to_result(feature: Dict[str, Any]) -> Optional[SearchResult]:
     if len(coordinates) < 2:
         return None
 
-    lon, lat = float(coordinates[0]), float(coordinates[1])
+    lon = safe_float(coordinates[0])
+    lat = safe_float(coordinates[1])
+    if lat is None or lon is None:
+        return None
     properties = feature.get("properties") or {}
     parts = [
         properties.get("name"),
@@ -145,6 +168,8 @@ def search_places(query: str, limit: int) -> List[SearchResult]:
     try:
         payload, _, _ = fetch_dependency_json("photon", "GET", "/api", params=params)
     except DependencyCallError as exc:
+        if landmark_results:
+            return landmark_results
         raise HTTPException(status_code=503, detail="Поиск мест временно недоступен") from exc
 
     results = [
@@ -166,11 +191,14 @@ def reverse_place(lat: float, lon: float) -> ReverseResult:
     except DependencyCallError as exc:
         raise HTTPException(status_code=503, detail="Обратное геокодирование временно недоступно") from exc
 
-    feature = next(iter(payload.get("features", [])), None)
-    if not feature:
-        raise HTTPException(status_code=404, detail="Адрес рядом с точкой не найден")
-
-    result = photon_feature_to_result(feature)
+    result = next(
+        (
+            item
+            for feature in payload.get("features", [])
+            if (item := photon_feature_to_result(feature)) is not None
+        ),
+        None,
+    )
     if result is None:
         raise HTTPException(status_code=404, detail="Адрес рядом с точкой не найден")
 

@@ -20,7 +20,7 @@ class CorsOriginsEnvSettingsSource(EnvSettingsSource):
     """Let the CORS validator parse JSON or comma-separated env values."""
 
     def prepare_field_value(self, field_name: str, field: FieldInfo, value: Any, value_is_complex: bool) -> Any:
-        if field_name in {"cors_allowed_origins", "public_api_keys"}:
+        if field_name in {"cors_allowed_origins", "public_api_keys", "trusted_proxy_ips"}:
             return value
         return super().prepare_field_value(field_name, field, value, value_is_complex)
 
@@ -29,7 +29,7 @@ class CorsOriginsDotEnvSettingsSource(DotEnvSettingsSource):
     """Let the CORS validator parse JSON or comma-separated `.env` values."""
 
     def prepare_field_value(self, field_name: str, field: FieldInfo, value: Any, value_is_complex: bool) -> Any:
-        if field_name in {"cors_allowed_origins", "public_api_keys"}:
+        if field_name in {"cors_allowed_origins", "public_api_keys", "trusted_proxy_ips"}:
             return value
         return super().prepare_field_value(field_name, field, value, value_is_complex)
 
@@ -139,6 +139,8 @@ class Settings(BaseSettings):
     rate_limit_tiles_per_window: int = Field(default=600, ge=1, validation_alias="RATE_LIMIT_TILES_PER_WINDOW")
     rate_limit_metrics_per_window: int = Field(default=60, ge=1, validation_alias="RATE_LIMIT_METRICS_PER_WINDOW")
     rate_limit_health_per_window: int = Field(default=120, ge=1, validation_alias="RATE_LIMIT_HEALTH_PER_WINDOW")
+    rate_limit_max_identities: int = Field(default=10_000, ge=1, validation_alias="RATE_LIMIT_MAX_IDENTITIES")
+    trusted_proxy_ips: List[str] = Field(default_factory=list, validation_alias="TRUSTED_PROXY_IPS")
 
     @model_validator(mode="after")
     def apply_saferoute_public_launch_aliases(self) -> "Settings":
@@ -202,6 +204,28 @@ class Settings(BaseSettings):
                     raise ValueError("SAFEROUTE_API_KEYS/PUBLIC_API_KEYS must be a JSON array or comma-separated list") from exc
                 if not isinstance(parsed, list):
                     raise ValueError("SAFEROUTE_API_KEYS/PUBLIC_API_KEYS JSON value must be an array")
+                return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in raw_value.split(",") if item.strip()]
+        return value
+
+    @field_validator("trusted_proxy_ips", mode="before")
+    @classmethod
+    def split_trusted_proxy_ips(cls, value: object) -> object:
+        """Allow JSON-array and comma-separated trusted proxy IPs in env files."""
+
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            raw_value = value.strip()
+            if not raw_value:
+                return []
+            if raw_value.startswith("["):
+                try:
+                    parsed = json.loads(raw_value)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("TRUSTED_PROXY_IPS must be a JSON array or comma-separated list") from exc
+                if not isinstance(parsed, list):
+                    raise ValueError("TRUSTED_PROXY_IPS JSON value must be an array")
                 return [str(item).strip() for item in parsed if str(item).strip()]
             return [item.strip() for item in raw_value.split(",") if item.strip()]
         return value
