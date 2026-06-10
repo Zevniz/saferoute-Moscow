@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 
 import { APP_TABS, CARD_TRANSITION, FIGMA_DESIGN_URL, OVERLAY_TRANSITION, PANEL_TRANSITION, TAB_COPY } from "../config/safeRoute";
-import { formatDistance, formatInstructionMeta, getArrivalTime, getRouteConfidence } from "../lib/route-utils";
+import { formatDistance, formatInstructionMeta, getArrivalTime } from "../lib/route-utils";
 import { cn } from "../lib/ui";
 import { LiquidGlassShell } from "./ui/LiquidGlassShell";
 
@@ -422,7 +422,6 @@ export function RouteCard({ route, index, isActive, onSelect }) {
   const scoreReasonLabel = formatScoreReason(scoreReason);
   const scoreTotal = typeof score?.total === "number" ? score.total : route.properties?.safety_index;
   const scoreTone = scoreTotal >= 85 ? "excellent" : scoreTotal >= 70 ? "good" : "caution";
-  const confidence = getRouteConfidence(route);
 
   return (
     <motion.button
@@ -479,11 +478,6 @@ export function RouteCard({ route, index, isActive, onSelect }) {
 
       <div className="route-card-footer">
         <div className="route-score-copy">{hasSafetyScore ? `Оценка ${scoreTotal}/100` : "Оценка появится после расчёта"}</div>
-        {confidence.value != null ? (
-          <div className="route-confidence-copy">
-            Данные {confidence.value}%
-          </div>
-        ) : null}
       </div>
     </motion.button>
   );

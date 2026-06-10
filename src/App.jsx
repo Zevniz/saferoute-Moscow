@@ -949,85 +949,6 @@ export default function App() {
       );
     }
 
-    if (activeTab === "legacy-layers") {
-      return (
-        <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-          <div className="space-y-5">
-            <NativeSection title="Карта" eyebrow="Отображение">
-              <ToggleRow
-                icon={layerOptions.pins ? Eye : EyeOff}
-                title="Пины старта и финиша"
-                subtitle="Показывает выбранные точки маршрута на карте."
-                enabled={layerOptions.pins}
-                onToggle={() => toggleLayerOption("pins")}
-              />
-              <ToggleRow
-                icon={Radio}
-                title="Пульс GPS"
-                subtitle="Показывает визуальную точность текущей позиции."
-                enabled={layerOptions.gpsAccuracy}
-                onToggle={() => toggleLayerOption("gpsAccuracy")}
-              />
-            </NativeSection>
-
-            <NativeSection title="Маршрут" eyebrow="Визуализация">
-              <ToggleRow
-                icon={layerOptions.route ? Eye : EyeOff}
-                title="Линия маршрута"
-                subtitle="Включает GeoJSON-линию выбранного варианта."
-                enabled={layerOptions.route}
-                onToggle={() => toggleLayerOption("route")}
-              />
-              <ToggleRow
-                icon={Compass}
-                title="Акцент маршрута"
-                subtitle="Делает выбранную линию заметнее, не меняя геометрию."
-                enabled={layerOptions.routeEmphasis}
-                onToggle={() => toggleLayerOption("routeEmphasis")}
-              />
-            </NativeSection>
-
-            <NativeSection title="Данные" eyebrow="Доступность">
-              <ToggleRow
-                icon={ShieldCheck}
-                title="Ячейки телеметрии"
-                subtitle={
-                  sidewalkCellsLoading
-                    ? "Загружаем реальные H3-агрегаты..."
-                    : sidewalkCellsAwaitingHealth || isHealthLoading
-                      ? "Проверяем PostGIS перед загрузкой H3-слоя..."
-                    : sidewalkCellsBlocked
-                      ? "PostGIS сейчас недоступен; слой включится после восстановления API."
-                      : sidewalkCellsError
-                      ? sidewalkCellsError
-                      : sidewalkCells?.features?.length
-                        ? `Показано ${sidewalkCells.features.length} H3-ячеек качества и свежести.`
-                        : "Слой доступен только при реальных агрегатах; сейчас данных нет."
-                }
-                enabled={layerOptions.sidewalkQuality}
-                onToggle={() => toggleLayerOption("sidewalkQuality")}
-              />
-              <StatusRow
-                icon={ShieldCheck}
-                title="Покрытие, тротуары, свет и переходы"
-                subtitle="Активные слои приходят из проверенных OSM-данных и отражаются в оценке только при наличии данных."
-                tone="success"
-              />
-            </NativeSection>
-
-            <NativeSection title="Пока недоступно" eyebrow="Без имитации">
-              <StatusRow
-                icon={LayersIcon}
-                title="Бордюры, зоны СИМ, трафик, плотность пешеходов и телеметрия"
-                subtitle="Не отображаются как активные и не влияют на оценку, пока нет легального источника и проверки."
-                tone="muted"
-              />
-            </NativeSection>
-          </div>
-        </div>
-      );
-    }
-
     if (activeTab === "about") {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto pr-2">
@@ -1130,7 +1051,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user" transition={PANEL_TRANSITION}>
       <LayoutGroup>
-        <div className="app-shell relative h-screen w-screen overflow-hidden bg-surface text-on-surface" data-theme={theme}>
+        <div className={cn("app-shell relative h-screen w-screen overflow-hidden", theme === "dark" ? "dark" : "")}>
           <div className="absolute inset-0 z-0">
             <Suspense fallback={
               <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #e8e0d8 0%, #f5f0eb 50%, #ddd6ce 100%)', animation: 'pulse 2s ease-in-out infinite' }} />
